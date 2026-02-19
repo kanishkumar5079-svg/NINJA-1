@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, orientation=landscape">
+    <title>Ninja Fighter Ultra: Tactical Shield</title>
+    <style>
+        body, html { margin:0; padding:0; overflow:hidden; background:#000; font-family: 'Comic Sans MS', cursive, sans-serif; touch-action:none; }
+        canvas { display:block; image-rendering: crisp-edges; }
+        
+        #ui { position:fixed; inset:0; pointer-events:none; z-index:10; }
+        .btn { 
+            position:absolute; pointer-events:auto; 
+            background:rgba(0, 0, 0, 0.6); border:4px solid #fff; 
+            border-radius:20px; display:flex; align-items:center; justify-content:center; 
+            color:#fff; font-weight:bold; font-size: 20px;
+            box-shadow: 5px 5px 0px #000;
+            user-select: none;
+        }
+        .btn:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0px #000; background: #333; }
+        
+        #ctrl-left { bottom:8%; left:5%; width:80px; height:80px; }
+        #ctrl-right { bottom:8%; left:16%; width:80px; height:80px; }
+        #ctrl-jump { bottom:8%; right:5%; width:100px; height:100px; background: #2ecc71; }
+        #ctrl-fire { bottom:32%; right:8%; width:90px; height:90px; background: #e67e22; }
+
+        #hud { 
+            position:fixed; top:20px; left:20px; color:#fff; pointer-events:none; 
+            font-size:24px; font-weight:bold; -webkit-text-stroke: 1.5px black;
+            text-shadow: 3px 3px 0px #000;
+        }
+        #hp-bar-container { 
+            width:250px; height:20px; background:#444; border:4px solid #fff; 
+            margin-top:8px; border-radius:12px; overflow:hidden; box-shadow: 4px 4px 0px #000;
+        }
+        #hp-bar-fill { width:100%; height:100%; background:#ff4757; transition:width 0.2s; }
+
+        #shield-hud {
+            margin-top: 10px; color: #3498db; font-size: 18px; display: none;
+        }
+
+        #progress-container {
+            position: fixed; bottom: 15px; left: 50%; transform: translateX(-50%);
+            width: 40%; height: 10px; background: rgba(0,0,0,0.5); border: 2px solid #fff;
+            border-radius: 10px; overflow: hidden;
+        }
+        #progress-fill { width: 0%; height: 100%; background: #f1c40f; }
+
+        #overlay { 
+            position:fixed; inset:0; background:rgba(0,0,0,0.95); 
+            display:flex; flex-direction:column; align-items:center; justify-content:center; 
+            color:#fff; z-index:100; text-align:center;
+        }
+        #overlay h1 { font-size:5rem; margin:0; color:#f1c40f; -webkit-text-stroke: 3px #000; text-shadow: 6px 6px 0px #d35400; }
+        button { 
+            padding:18px 60px; font-size:28px; background:#f1c40f; border:5px solid #000; 
+            color:#000; font-weight: bold; border-radius:20px; cursor:pointer; margin-top:40px; 
+            box-shadow: 8px 8px 0px #d35400;
+        }
+
+        #landscape-msg { 
+            position:fixed; inset:0; background:#1a1a1a; z-index:1000; 
+            display:none; flex-direction: column; align-items:center; justify-content:center; color:#fff;
+            text-align:center; font-size: 24px; padding: 20px;
+        }
+        @media (orientation: portrait) { #landscape-msg { display:flex; } }
+    </style>
+</head>
+<body>
+
+<div id="landscape-msg">
+    <div style="font-size: 60px;">🔄</div>
+    Landcape mode mein khelein!
+</div>
+
+<div id="hud">
+    <div><span id="world-txt">FOREST</span></div>
+    <div id="hp-bar-container"><div id="hp-bar-fill"></div></div>
+    <div id="shield-hud">🛡️ KAVACH: <span id="shield-count">0</span> HITS LEFT</div>
+    <div style="font-size:18px; margin-top:8px;">DISTANCE: <span id="dist-txt">0</span> / 10000m</div>
+</div>
+
+<div id="progress-container"><div id="progress-fill"></div></div>
+
+<div id="ui">
+    <div class="btn" id="ctrl-left">L</div>
+    <div class="btn" id="ctrl-right">R</div>
+    <div class="btn" id="ctrl-jump">UP</div>
+    <div class="btn" id="ctrl-fire">FIRE</div>
+</div>
+
+<div id="overlay">
+    <h1 id="over-title">NINJA ULTRA</h1>
+    <p id="over-desc" style="font-size: 24px; color: #ccc;">Pagodas ke upar chadhkar bachein!</p>
+    <button id="start-btn">MISSION START</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const hpFill = document.getElementById("hp-bar-fill");
+const shieldHud = document.getElementById("shield-hud");
+const shieldCountTxt = document.getElementById("shield-count");
+const worldTxt = document.getElementById("world-txt");
+const distTxt = document.getElementById("dist-txt");
+const progFill = document.getElementById("progress-fill");
+const overlay = document.getElementById("overlay");
+const startBtn = document.getElementById("start-btn");
+
+let W, H, GROUND_Y;
+let gameActive = false;
+let score = 0;
+let worldLevel = 1;
+let screenShake = 0;
+const MISSION_GOAL = 10000;
+
+const worlds = {
+    1: { name: "MYSTIC FOREST", bg: ["#4facfe", "#00f2fe"], floor: "#2ecc71", accent: "#c0392b", enemy: "#8e44ad" },
+    2: { name: "SUNSET VALLEY", bg: ["#ff9a9e", "#fecfef"], floor: "#e67e22", accent: "#8e44ad", enemy: "#c0392b" },
+    3: { name: "SHADOW CITY", bg: ["#2c3e50", "#000000"], floor: "#34495e", accent: "#f1c40f", enemy: "#f1c40f" }
+};
+
+const AudioEngine = {
+    ctx: null,
+    init() { if(!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+    play(freq, type, dur, vol, slide = 0) {
+        if(!this.ctx || this.ctx.state === 'suspended') return;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        if(slide) o.frequency.exponentialRampToValueAtTime(slide, this.ctx.currentTime + dur);
+        g.gain.setValueAtTime(vol, this.ctx.currentTime);
+        g.gain.linearRampToValueAtTime(0, this.ctx.currentTime + dur);
+        o.connect(g); g.connect(this.ctx.destination);
+        o.start(); o.stop(this.ctx.currentTime + dur);
+    }
+};
+
+const input = { left: false, right: false, jump: false, fire: false };
+const setupControls = () => {
+    const bind = (id, k) => {
+        const el = document.getElementById(id);
+        el.addEventListener('touchstart', (e) => { e.preventDefault(); input[k] = true; });
+        el.addEventListener('touchend', (e) => { e.preventDefault(); input[k] = false; });
+        el.addEventListener('mousedown', (e) => { e.preventDefault(); input[k] = true; });
+        el.addEventListener('mouseup', (e) => { e.preventDefault(); input[k] = false; });
+    };
+    bind('ctrl-left', 'left'); bind('ctrl-right', 'right');
+    bind('ctrl-jump', 'jump'); bind('ctrl-fire', 'fire');
+
+    window.onkeydown = e => {
+        if(e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
+        if(e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
+        if(e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') input.jump = true;
+        if(e.code === 'KeyJ' || e.code === 'KeyF' || e.code === 'KeyK') input.fire = true;
+    };
+    window.onkeyup = e => {
+        if(e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
+        if(e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
+        if(e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') input.jump = false;
+        if(e.code === 'KeyJ' || e.code === 'KeyF' || e.code === 'KeyK') input.fire = false;
+    };
+};
+
+class Pagoda {
+    constructor(x) { 
+        this.x = x; 
+        this.w = 180; 
+        this.h = 160; 
+        this.y = 0; // Ground setup in loop
+    }
+    draw(cam) {
+        this.y = GROUND_Y - this.h;
+        const dx = this.x - cam.x;
+        const dy = this.y - cam.y;
+        
+        ctx.fillStyle = worlds[worldLevel].accent;
+        ctx.strokeStyle = "#000"; ctx.lineWidth = 5;
+        
+        // Structure
+        ctx.fillRect(dx, dy, this.w, this.h);
+        ctx.strokeRect(dx, dy, this.w, this.h);
+        
+        // Roof - Floor platform
+        ctx.beginPath();
+        ctx.moveTo(dx - 30, dy); ctx.lineTo(dx + this.w + 30, dy);
+        ctx.lineTo(dx + this.w, dy - 40); ctx.lineTo(dx, dy - 40);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+}
+
+class ShieldPickup {
+    constructor(x, y) { this.x = x; this.y = y; this.active = true; }
+    draw(cam) {
+        if(!this.active) return;
+        const dx = this.x - cam.x;
+        const dy = this.y - cam.y;
+        ctx.fillStyle = "#3498db";
+        ctx.beginPath(); ctx.arc(dx, dy, 25, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = "#fff"; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "bold 18px Arial";
+        ctx.fillText("🛡️", dx - 12, dy + 7);
+    }
+}
+
+class Gate {
+    constructor(x, type) { this.x = x; this.type = type; }
+    draw(cam) {
+        const dx = this.x - cam.x;
+        const dy = GROUND_Y - cam.y;
+        ctx.lineWidth = 12;
+        ctx.strokeStyle = this.type === 'start' ? "#e74c3c" : "#f1c40f";
+        ctx.strokeRect(dx, dy - 220, 160, 220);
+        ctx.fillStyle = this.type === 'start' ? "rgba(231, 76, 60, 0.3)" : "rgba(241, 196, 15, 0.3)";
+        ctx.fillRect(dx, dy - 220, 160, 220);
+    }
+}
+
+class Player {
+    constructor() { this.init(); }
+    init() {
+        this.x = 400; this.y = 0; this.vx = 0; this.vy = 0;
+        this.w = 40; this.h = 70;
+        this.hp = 150; this.facing = 1; this.frame = 0;
+        this.jumpCount = 0; this.lastFire = 0;
+        this.shieldHits = 0;
+    }
+    update(pagodas) {
+        let speed = 9 + (worldLevel * 0.5);
+        if(input.left) { this.vx = -speed; this.facing = -1; }
+        else if(input.right) { this.vx = speed; this.facing = 1; }
+        else { this.vx *= 0.85; }
+
+        if(input.jump && this.jumpCount < 2) {
+            this.vy = -20; this.jumpCount++;
+            input.jump = false;
+            AudioEngine.play(350, 'sine', 0.25, 0.1, 10);
+        }
+
+        if(input.fire && Date.now() - this.lastFire > 250) {
+            fireballs.push(new Fireball(this.x + 20, this.y + 20, this.facing));
+            this.lastFire = Date.now();
+            AudioEngine.play(500, 'square', 0.15, 0.08, 100);
+            screenShake = 4;
+        }
+
+        this.vy += 1.0; this.x += this.vx; this.y += this.vy;
+
+        // Platform Collision
+        let onPlatform = false;
+        pagodas.forEach(p => {
+            const roofY = p.y - 40;
+            if(this.x + this.w > p.x && this.x < p.x + p.w && 
+               this.y + this.h > roofY && this.y + this.h < roofY + 30 && this.vy >= 0) {
+                this.y = roofY - this.h;
+                this.vy = 0;
+                this.jumpCount = 0;
+                onPlatform = true;
+            }
+        });
+
+        if(!onPlatform && this.y > GROUND_Y - this.h) { 
+            this.y = GROUND_Y - this.h; 
+            this.vy = 0; 
+            this.jumpCount = 0; 
+        }
+
+        if(Math.abs(this.vx) > 1) this.frame += 0.25;
+
+        // Shield HUD
+        if(this.shieldHits > 0) {
+            shieldHud.style.display = "block";
+            shieldCountTxt.innerText = this.shieldHits;
+        } else {
+            shieldHud.style.display = "none";
+        }
+    }
+    draw(cam) {
+        ctx.save();
+        ctx.translate(this.x - cam.x, this.y - cam.y);
+        
+        // Shield Effect
+        if(this.shieldHits > 0) {
+            ctx.shadowBlur = 15; ctx.shadowColor = "#3498db";
+            ctx.strokeStyle = "#3498db"; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(20, 35, 60, 0, Math.PI*2); ctx.stroke();
+            ctx.shadowBlur = 0;
+        }
+
+        if(this.facing === -1) { ctx.scale(-1, 1); ctx.translate(-40, 0); }
+
+        ctx.lineWidth = 4; ctx.strokeStyle = "#000";
+        ctx.fillStyle = "#1a1a1a";
+        ctx.fillRect(0, 10, 40, 60); ctx.strokeRect(0, 10, 40, 60); // Body
+        ctx.fillRect(2, -12, 36, 36); ctx.strokeRect(2, -12, 36, 36); // Head
+
+        // Gun
+        ctx.fillStyle = "#444"; ctx.fillRect(32, 25, 28, 14); ctx.strokeRect(32, 25, 28, 14);
+        ctx.fillStyle = "#222"; ctx.fillRect(32, 32, 8, 18);
+
+        ctx.fillStyle = "#fff"; ctx.fillRect(22, 0, 12, 7);
+        ctx.fillStyle = "#000"; ctx.fillRect(28, 2, 4, 4);
+
+        ctx.fillStyle = "#ff4757"; // Scarf
+        let wave = Math.sin(this.frame) * 12;
+        ctx.beginPath(); ctx.moveTo(0, 20); ctx.quadraticCurveTo(-25, 20+wave, -45, 5+wave);
+        ctx.lineTo(-45, 18+wave); ctx.lineTo(0, 32); ctx.fill(); ctx.stroke();
+        ctx.restore();
+    }
+}
+
+class Enemy {
+    constructor(x) {
+        this.x = x; this.y = GROUND_Y - 65;
+        this.color = worlds[worldLevel].enemy;
+        this.speed = 4.5 + (worldLevel * 1.0);
+    }
+    update() { this.x -= this.speed; }
+    draw(cam) {
+        const dx = this.x - cam.x;
+        const dy = this.y - cam.y;
+        ctx.lineWidth = 4; ctx.strokeStyle = "#000"; ctx.fillStyle = this.color;
+        ctx.fillRect(dx, dy, 50, 55); ctx.strokeRect(dx, dy, 50, 55);
+        ctx.fillStyle = "#fff"; ctx.fillRect(dx+8, dy+12, 12, 6); ctx.fillRect(dx+30, dy+12, 12, 6);
+    }
+}
+
+class Fireball {
+    constructor(x, y, dir) { this.x = x; this.y = y; this.dir = dir; }
+    update() { this.x += 18 * this.dir; }
+    draw(cam) {
+        ctx.fillStyle = "#fff"; ctx.strokeStyle = "#f39c12"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(this.x - cam.x, this.y - cam.y, 14, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+    }
+}
+
+class BlastEffect {
+    constructor(x, y) { this.x = x; this.y = y; this.r = 10; this.alpha = 1; }
+    draw(cam) {
+        this.r += 6; this.alpha -= 0.08;
+        ctx.globalAlpha = this.alpha;
+        ctx.fillStyle = "#ff7f50";
+        ctx.beginPath(); ctx.arc(this.x-cam.x, this.y-cam.y, this.r, 0, Math.PI*2); ctx.fill();
+        ctx.globalAlpha = 1;
+    }
+}
+
+let player = new Player();
+let cam = { x: 0, y: 0 };
+let fireballs = [], enemies = [], blasts = [], pagodas = [], pickups = [];
+let startGate = new Gate(100, 'start');
+let finishGate = new Gate(MISSION_GOAL * 10, 'finish');
+
+function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W; canvas.height = H;
+    GROUND_Y = H * 0.88;
+}
+
+startBtn.onclick = () => {
+    AudioEngine.init();
+    if(AudioEngine.ctx.state === 'suspended') AudioEngine.ctx.resume();
+    overlay.style.display = "none";
+    gameActive = true;
+    if(player.hp <= 0 || score >= MISSION_GOAL) reset();
+    loop();
+};
+
+function reset() {
+    player.init();
+    fireballs = []; enemies = []; blasts = []; pagodas = []; pickups = [];
+    score = 0; worldLevel = 1;
+    // Create Pagodas (Floors)
+    for(let i=1; i<20; i++) {
+        pagodas.push(new Pagoda(i * 900 + Math.random()*200));
+    }
+    // Create Shield Pickups (Kavach)
+    for(let i=1; i<10; i++) {
+        pickups.push(new ShieldPickup(i * 2000, GROUND_Y - 50));
+    }
+}
+
+function loop() {
+    if(!gameActive) return;
+
+    cam.x += (player.x - W*0.35 - cam.x) * 0.12;
+    cam.y += (player.y - H*0.65 - cam.y) * 0.1;
+
+    if(screenShake > 0) {
+        ctx.setTransform(1,0,0,1, (Math.random()-0.5)*screenShake, (Math.random()-0.5)*screenShake);
+        screenShake *= 0.9;
+    } else ctx.setTransform(1,0,0,1,0,0);
+
+    score = Math.floor(player.x / 10);
+    distTxt.innerText = score;
+    progFill.style.width = (score / MISSION_GOAL * 100) + "%";
+
+    if(score > 3000 && worldLevel === 1) worldLevel = 2;
+    if(score > 7000 && worldLevel === 2) worldLevel = 3;
+    worldTxt.innerText = worlds[worldLevel].name;
+    hpFill.style.width = (player.hp / 1.5) + "%";
+
+    // BG
+    let g = ctx.createLinearGradient(0,0,0,H);
+    worlds[worldLevel].bg.forEach((c,i) => g.addColorStop(i, c));
+    ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+
+    startGate.draw(cam);
+    finishGate.draw(cam);
+    
+    pagodas.forEach(p => { 
+        if(p.x - cam.x < -400) p.x += 18000; // Reuse floors for long journey
+        p.draw(cam); 
+    });
+
+    pickups.forEach(p => {
+        if(p.active && Math.abs(p.x - player.x) < 50 && Math.abs(p.y - player.y) < 80) {
+            p.active = false;
+            player.shieldHits = 15;
+            AudioEngine.play(800, 'sine', 0.5, 0.1, 1000);
+        }
+        p.draw(cam);
+    });
+
+    // Ground
+    ctx.fillStyle = worlds[worldLevel].floor;
+    ctx.fillRect(0, GROUND_Y - cam.y, W, H);
+    ctx.lineWidth = 8; ctx.strokeStyle = "#000"; ctx.strokeRect(-20, GROUND_Y - cam.y, W+40, H);
+
+    player.update(pagodas);
+    player.draw(cam);
+
+    // Enemies
+    if(Math.random() < 0.022) enemies.push(new Enemy(cam.x + W + 200));
+
+    fireballs = fireballs.filter(f => {
+        f.update(); f.draw(cam);
+        return Math.abs(f.x - cam.x) < W + 200;
+    });
+
+    enemies = enemies.filter(e => {
+        e.update(); e.draw(cam);
+        // Collision with Player
+        if(Math.abs(e.x - player.x) < 50 && Math.abs(e.y - player.y) < 70) {
+            if(player.shieldHits > 0) {
+                player.shieldHits--;
+                AudioEngine.play(200, 'sine', 0.2, 0.1);
+            } else {
+                player.hp -= 25;
+                AudioEngine.play(120, 'sawtooth', 0.4, 0.15, 20);
+                screenShake = 15;
+            }
+            blasts.push(new BlastEffect(e.x+25, e.y+25));
+            return false;
+        }
+        // Collision with Fireball
+        let hit = false;
+        fireballs = fireballs.filter(f => {
+            if(Math.abs(f.x - (e.x+25)) < 45 && Math.abs(f.y - (e.y+25)) < 45) {
+                hit = true; return false;
+            }
+            return true;
+        });
+        if(hit) {
+            blasts.push(new BlastEffect(e.x+25, e.y+25));
+            AudioEngine.play(180, 'square', 0.25, 0.12, 40);
+            return false;
+        }
+        return e.x > cam.x - 400;
+    });
+
+    blasts = blasts.filter(b => { b.draw(cam); return b.alpha > 0; });
+
+    // Victory/Death
+    if(score >= MISSION_GOAL) {
+        gameActive = false; overlay.style.display = "flex";
+        document.getElementById("over-title").innerText = "VICTORY!";
+        document.getElementById("over-desc").innerText = "Aapne 10km ka safar poora kiya!";
+    }
+    if(player.hp <= 0) {
+        gameActive = false; overlay.style.display = "flex";
+        document.getElementById("over-title").innerText = "DEFEATED";
+        document.getElementById("over-desc").innerText = score + "m par mission fail!";
+    }
+
+    requestAnimationFrame(loop);
+}
+
+resize(); setupControls(); reset();
+window.onresize = resize;
+</script>
+</body>
+</html>
+
